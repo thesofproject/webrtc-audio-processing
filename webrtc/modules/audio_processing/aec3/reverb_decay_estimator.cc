@@ -304,7 +304,7 @@ float ReverbDecayEstimator::LateReverbLinearRegressor::Estimate() {
 
 ReverbDecayEstimator::EarlyReverbLengthEstimator::EarlyReverbLengthEstimator(
     int max_blocks)
-    : numerators_smooth_(max_blocks - kBlocksPerSection, 0.f),
+    : numerators_smooth_(std::max(0, max_blocks - kBlocksPerSection), 0.f),
       numerators_(numerators_smooth_.size(), 0.f),
       coefficients_counter_(0) {
   RTC_DCHECK_LE(0, max_blocks);
@@ -344,7 +344,8 @@ void ReverbDecayEstimator::EarlyReverbLengthEstimator::Accumulate(
   // case, check if we are at the end of one of the sections and update the
   // numerator of the linear regressor that is computed in such section.
   if (++coefficients_counter_ == kFftLengthBy2) {
-    if (block_counter_ >= (kBlocksPerSection - 1)) {
+    if (!numerators_smooth_.empty() &&
+        block_counter_ >= (kBlocksPerSection - 1)) {
       size_t section = block_counter_ - (kBlocksPerSection - 1);
       RTC_DCHECK_GT(numerators_.size(), section);
       RTC_DCHECK_GT(numerators_smooth_.size(), section);
