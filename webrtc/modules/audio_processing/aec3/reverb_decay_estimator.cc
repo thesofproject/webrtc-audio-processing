@@ -304,7 +304,7 @@ float ReverbDecayEstimator::LateReverbLinearRegressor::Estimate() {
 
 ReverbDecayEstimator::EarlyReverbLengthEstimator::EarlyReverbLengthEstimator(
     int max_blocks)
-    : numerators_smooth_(max_blocks - kBlocksPerSection, 0.f),
+    : numerators_smooth_(std::max(0, max_blocks - kBlocksPerSection), 0.f),
       numerators_(numerators_smooth_.size(), 0.f),
       coefficients_counter_(0) {
   RTC_DCHECK_LE(0, max_blocks);
