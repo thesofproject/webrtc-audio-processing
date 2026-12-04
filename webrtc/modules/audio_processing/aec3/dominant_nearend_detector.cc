@@ -12,8 +12,6 @@
 
 #include <numeric>
 
-#include "modules/audio_processing/aec3/aec3_common.h"
-
 namespace webrtc {
 DominantNearendDetector::DominantNearendDetector(
     const EchoCanceller3Config::Suppressor::DominantNearendDetection& config,
@@ -40,11 +38,7 @@ void DominantNearendDetector::Update(
 
   auto low_frequency_energy = [](rtc::ArrayView<const float> spectrum) {
     RTC_DCHECK_LE(16, spectrum.size());
-    float s = 0.f;
-    for (size_t i = 1; i < 16; ++i) {
-      s = FastFloatAddPos(s, spectrum[i]);
-    }
-    return s;
+    return std::accumulate(spectrum.begin() + 1, spectrum.begin() + 16, 0.f);
   };
 
   for (size_t ch = 0; ch < num_capture_channels_; ++ch) {
@@ -55,8 +49,8 @@ void DominantNearendDetector::Update(
     // Detect strong active nearend if the nearend is sufficiently stronger than
     // the echo and the nearend noise.
     if ((!initial_state || use_during_initial_phase_) &&
-        echo_sum < FastFloatMul(enr_threshold_, ne_sum) &&
-        ne_sum > FastFloatMul(snr_threshold_, noise_sum)) {
+        echo_sum < enr_threshold_ * ne_sum &&
+        ne_sum > snr_threshold_ * noise_sum) {
       if (++trigger_counters_[ch] >= trigger_threshold_) {
         // After a period of strong active nearend activity, flag nearend mode.
         hold_counters_[ch] = hold_duration_;
@@ -68,8 +62,8 @@ void DominantNearendDetector::Update(
     }
 
     // Exit nearend-state early at strong echo.
-    if (echo_sum > FastFloatMul(enr_exit_threshold_, ne_sum) &&
-        echo_sum > FastFloatMul(snr_threshold_, noise_sum)) {
+    if (echo_sum > enr_exit_threshold_ * ne_sum &&
+        echo_sum > snr_threshold_ * noise_sum) {
       hold_counters_[ch] = 0;
     }
 
