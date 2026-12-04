@@ -117,6 +117,17 @@ void WebRtcAec_enable_extended_filter(AecCore* self, int enable);
 // Returns non-zero if extended filter mode is enabled and zero if disabled.
 int WebRtcAec_extended_filter_enabled(AecCore* self);
 
+// Enables or disables the output of the linear filter error without the
+// residual echo suppression (NLP). Non-zero enables, zero disables. Call after
+// WebRtcAec_InitAec(), which sets the default WEBRTC_AEC_LINEAR_ONLY.
+void WebRtcAec_enable_linear_only(AecCore* self, int enable);
+
+// Sets the filter adaptation step size of the normal filter. Call after
+// WebRtcAec_InitAec(), which sets the default for the sample rate. The step
+// size must be in the range (0, 1]. Returns 0 on success, or -1 and keeps the
+// current step size if |mu| is out of range or NaN.
+int WebRtcAec_set_normal_mu(AecCore* self, float mu);
+
 // Returns the current |system_delay|, i.e., the buffered difference between
 // far-end and near-end.
 int WebRtcAec_system_delay(AecCore* self);
