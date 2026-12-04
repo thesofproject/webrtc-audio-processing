@@ -34,7 +34,8 @@
 #include "webrtc/system_wrappers/include/cpu_features_wrapper.h"
 #include "webrtc/typedefs.h"
 
-// Output the linear filter error without residual echo suppression (NLP).
+// Default for the output of the linear filter error without residual echo
+// suppression (NLP), see WebRtcAec_enable_linear_only().
 #ifndef WEBRTC_AEC_LINEAR_ONLY
 #define WEBRTC_AEC_LINEAR_ONLY 1
 #endif
@@ -154,9 +155,6 @@ __inline static float MulIm(float aRe, float aIm, float bRe, float bIm) {
   return aRe * bIm + aIm * bRe;
 }
 
-#if WEBRTC_AEC_LINEAR_ONLY
-__attribute__((unused))
-#endif
 static int CmpFloat(const void* a, const void* b) {
   const float* da = (const float*)a;
   const float* db = (const float*)b;
@@ -955,9 +953,6 @@ static int SignalBasedDelayCorrection(AecCore* self) {
   return delay_correction;
 }
 
-#if WEBRTC_AEC_LINEAR_ONLY
-__attribute__((unused))
-#endif
 static void NonLinearProcessing(AecCore* aec,
                                 float* output,
                                 float* const* outputH) {
@@ -1383,8 +1378,7 @@ static void ProcessBlock(AecCore* aec) {
   // Scale error signal inversely with far power.
   WebRtcAec_ScaleErrorSignal(aec, ef);
   WebRtcAec_FilterAdaptation(aec, fft, ef);
-#if WEBRTC_AEC_LINEAR_ONLY
-  {
+  if (aec->linear_only) {
     // Divergence safeguard of SmoothedPSD(), which runs only with the NLP.
     const float* ptrGCoh = aec->extended_filter_enabled
         ? WebRtcAec_kExtendedSmoothingCoefficients[aec->mult - 1]
@@ -1411,12 +1405,11 @@ static void ProcessBlock(AecCore* aec) {
       output[i] = WEBRTC_SPL_SAT(WEBRTC_SPL_WORD16_MAX, src[i],
                                  WEBRTC_SPL_WORD16_MIN);
     }
+    memcpy(aec->dBuf, aec->dBuf + PART_LEN, sizeof(float) * PART_LEN);
+    memcpy(aec->eBuf, aec->eBuf + PART_LEN, sizeof(float) * PART_LEN);
+  } else {
+    NonLinearProcessing(aec, output, outputH_ptr);
   }
-  memcpy(aec->dBuf, aec->dBuf + PART_LEN, sizeof(float) * PART_LEN);
-  memcpy(aec->eBuf, aec->eBuf + PART_LEN, sizeof(float) * PART_LEN);
-#else
-  NonLinearProcessing(aec, output, outputH_ptr);
-#endif
 
   if (aec->metricsMode == 1) {
     // Update power levels and echo metrics
@@ -1595,6 +1588,7 @@ int WebRtcAec_InitAec(AecCore* aec, int sampFreq) {
     aec->normal_error_threshold = 1.5e-6f;
     aec->num_bands = (size_t)(sampFreq / 16000);
   }
+  aec->linear_only = WEBRTC_AEC_LINEAR_ONLY;
 
   WebRtc_InitBuffer(aec->nearFrBuf);
   WebRtc_InitBuffer(aec->outFrBuf);
@@ -1970,6 +1964,20 @@ void WebRtcAec_enable_extended_filter(AecCore* self, int enable) {
 
 int WebRtcAec_extended_filter_enabled(AecCore* self) {
   return self->extended_filter_enabled;
+}
+
+void WebRtcAec_enable_linear_only(AecCore* self, int enable) {
+  self->linear_only = enable;
+}
+
+int WebRtcAec_set_normal_mu(AecCore* self, float mu) {
+  // Zero stops the adaptation and larger values risk divergence. The
+  // comparisons are false also for NaN.
+  if (!(mu > 0.0f && mu <= 1.0f)) {
+    return -1;
+  }
+  self->normal_mu = mu;
+  return 0;
 }
 
 int WebRtcAec_system_delay(AecCore* self) { return self->system_delay; }

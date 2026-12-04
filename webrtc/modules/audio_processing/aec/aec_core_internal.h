@@ -107,6 +107,7 @@ struct AecCore {
   uint32_t seed;
 
   float normal_mu;               // stepsize
+  int linear_only;               // output the linear filter error without NLP
   float normal_error_threshold;  // error threshold
 
   int noiseEstCtr;
