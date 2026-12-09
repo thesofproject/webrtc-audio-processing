@@ -96,6 +96,9 @@ struct AecCore {
   float linSd, linSe;
 
   int xfBufBlockPos;
+  int constrainIdx;         // first partition constrained in the next block
+  int constrain_per_block;  // partitions constrained per block (runtime)
+  int nlp_strength_pct;     // residual suppression strength, 100 = original
 
   RingBuffer* far_buf;
   RingBuffer* far_buf_windowed;

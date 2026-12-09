@@ -238,14 +238,44 @@ static void ScaleErrorSignal(AecCore* aec, float ef[2][PART_LEN1]) {
 //  }
 //}
 
+// Builds that set a tuning macro keep the scalar callbacks, since the optimized ones ignore it.
+#if defined(AEC_CONSTRAIN_PER_BLOCK) || defined(AEC_NLP_STRENGTH_PCT)
+#define AEC_TUNED_SCALAR 1
+#endif
+
+#ifndef AEC_CONSTRAIN_PER_BLOCK
+#define AEC_CONSTRAIN_PER_BLOCK kExtendedNumPartitions  /* all partitions: the original behaviour */
+#endif
+#ifndef AEC_NLP_STRENGTH_PCT
+#define AEC_NLP_STRENGTH_PCT 100  /* the original suppression */
+#endif
+
+// Constrains the gradient in |fft| to the filter's support, in place.
+static void ConstrainGradient(float* fft) {
+  int j;
+  aec_rdft_inverse_128(fft);
+  memset(fft + PART_LEN, 0, sizeof(float) * PART_LEN);
+  {
+    float scale = 2.0f / PART_LEN2;
+    for (j = 0; j < PART_LEN; j++) {
+      fft[j] *= scale;
+    }
+  }
+  aec_rdft_forward_128(fft);
+}
+
 static void FilterAdaptation(AecCore* aec, float* fft, float ef[2][PART_LEN1]) {
   int i, j;
-  for (i = 0; i < aec->num_partitions; i++) {
+  const int np = aec->num_partitions;
+  const int k = aec->constrain_per_block < np ? aec->constrain_per_block : np;
+  const int first = aec->constrainIdx;
+  aec->constrainIdx = (first + k) % np;
+  for (i = 0; i < np; i++) {
     int xPos = (i + aec->xfBufBlockPos) * (PART_LEN1);
     int pos;
     // Check for wrap
-    if (i + aec->xfBufBlockPos >= aec->num_partitions) {
-      xPos -= aec->num_partitions * PART_LEN1;
+    if (i + aec->xfBufBlockPos >= np) {
+      xPos -= np * PART_LEN1;
     }
 
     pos = i * PART_LEN1;
@@ -266,17 +296,25 @@ static void FilterAdaptation(AecCore* aec, float* fft, float ef[2][PART_LEN1]) {
                    ef[0][PART_LEN],
                    ef[1][PART_LEN]);
 
-    aec_rdft_inverse_128(fft);
-    memset(fft + PART_LEN, 0, sizeof(float) * PART_LEN);
-
-    // fft scaling
-    {
-      float scale = 2.0f / PART_LEN2;
-      for (j = 0; j < PART_LEN; j++) {
-        fft[j] *= scale;
+    if (k >= np) {
+      ConstrainGradient(fft);
+    } else if (((i - first + np) % np) < k) {
+      // Constrain the filter itself, gradient included, for k partitions per block.
+      fft[0] += aec->wfBuf[0][pos];
+      fft[1] += aec->wfBuf[0][pos + PART_LEN];
+      for (j = 1; j < PART_LEN; j++) {
+        fft[2 * j] += aec->wfBuf[0][pos + j];
+        fft[2 * j + 1] += aec->wfBuf[1][pos + j];
       }
+      ConstrainGradient(fft);
+      aec->wfBuf[0][pos] = fft[0];
+      aec->wfBuf[0][pos + PART_LEN] = fft[1];
+      for (j = 1; j < PART_LEN; j++) {
+        aec->wfBuf[0][pos + j] = fft[2 * j];
+        aec->wfBuf[1][pos + j] = fft[2 * j + 1];
+      }
+      continue;
     }
-    aec_rdft_forward_128(fft);
 
     aec->wfBuf[0][pos] += fft[0];
     aec->wfBuf[0][pos + PART_LEN] += fft[1];
@@ -300,6 +338,10 @@ static void OverdriveAndSuppress(AecCore* aec,
                (1 - WebRtcAec_weightCurve[i]) * hNl[i];
     }
     hNl[i] = powf(hNl[i], aec->overDriveSm * WebRtcAec_overDriveCurve[i]);
+    // Weaker suppression: 1 - w * (1 - gain); w = 0 leaves the adaptive filter only.
+    if (aec->nlp_strength_pct < 100) {
+      hNl[i] = 1.0f - (aec->nlp_strength_pct / 100.0f) * (1.0f - hNl[i]);
+    }
 
     // Suppress error signal
     efw[0][i] *= hNl[i];
@@ -1527,6 +1569,7 @@ AecCore* WebRtcAec_CreateAec() {
   WebRtcAec_ComfortNoise = ComfortNoise;
   WebRtcAec_SubbandCoherence = SubbandCoherence;
 
+#if !defined(AEC_TUNED_SCALAR)
 #if defined(WEBRTC_ARCH_X86_FAMILY)
   if (WebRtc_GetCPUInfo(kSSE2)) {
     WebRtcAec_InitAec_SSE2();
@@ -1544,6 +1587,7 @@ AecCore* WebRtcAec_CreateAec() {
     WebRtcAec_InitAec_neon();
   }
 #endif
+#endif  /* !AEC_TUNED_SCALAR */
 
   aec_rdft_init();
 
@@ -1653,6 +1697,9 @@ int WebRtcAec_InitAec(AecCore* aec, int sampFreq) {
   aec->delay_quality_threshold = kDelayQualityThresholdMin;
 
   aec->num_partitions = kNormalNumPartitions;
+  aec->constrainIdx = 0;
+  aec->constrain_per_block = AEC_CONSTRAIN_PER_BLOCK;
+  aec->nlp_strength_pct = AEC_NLP_STRENGTH_PCT;
 
   // Update the delay estimator with filter length.  We use half the
   // |num_partitions| to take the echo path into account.  In practice we say
@@ -1964,12 +2011,42 @@ int WebRtcAec_delay_agnostic_enabled(AecCore* self) {
 void WebRtcAec_enable_extended_filter(AecCore* self, int enable) {
   self->extended_filter_enabled = enable;
   self->num_partitions = enable ? kExtendedNumPartitions : kNormalNumPartitions;
+  self->constrainIdx = 0;
   // Update the delay estimator with filter length.  See InitAEC() for details.
   WebRtc_set_allowed_offset(self->delay_estimator, self->num_partitions / 2);
 }
 
 int WebRtcAec_extended_filter_enabled(AecCore* self) {
   return self->extended_filter_enabled;
+}
+
+// The optimized SSE2, NEON and MIPS callbacks ignore the two tuning settings,
+// so they are refused when those callbacks are active (see WebRtcAec_CreateAec).
+static int TuningNeedsScalar(void) {
+  return WebRtcAec_FilterAdaptation != FilterAdaptation ||
+         WebRtcAec_OverdriveAndSuppress != OverdriveAndSuppress;
+}
+
+int WebRtcAec_set_constrain_per_block(AecCore* self, int k) {
+  if (k < 1 || k > kExtendedNumPartitions) {
+    return -1;
+  }
+  if (k != kExtendedNumPartitions && TuningNeedsScalar()) {
+    return -1;
+  }
+  self->constrain_per_block = k;
+  return 0;
+}
+
+int WebRtcAec_set_nlp_strength(AecCore* self, int pct) {
+  if (pct < 0 || pct > 100) {
+    return -1;
+  }
+  if (pct != 100 && TuningNeedsScalar()) {
+    return -1;
+  }
+  self->nlp_strength_pct = pct;
+  return 0;
 }
 
 int WebRtcAec_system_delay(AecCore* self) { return self->system_delay; }
