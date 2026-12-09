@@ -128,6 +128,16 @@ void WebRtcAec_enable_linear_only(AecCore* self, int enable);
 // current step size if |mu| is out of range or NaN.
 int WebRtcAec_set_normal_mu(AecCore* self, float mu);
 
+// Number of filter partitions constrained per block, 1..kExtendedNumPartitions
+// (all of them). Returns -1 for an out-of-range k, or if the optimized callbacks
+// are active and k is not the default; call after WebRtcAec_InitAec().
+int WebRtcAec_set_constrain_per_block(AecCore* self, int k);
+
+// Residual echo suppression strength in percent, 0..100 (100 is the original).
+// Returns -1 for pct outside 0..100, or if the optimized callbacks are active and
+// pct is not 100.
+int WebRtcAec_set_nlp_strength(AecCore* self, int pct);
+
 // Returns the current |system_delay|, i.e., the buffered difference between
 // far-end and near-end.
 int WebRtcAec_system_delay(AecCore* self);
