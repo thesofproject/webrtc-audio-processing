@@ -1582,6 +1582,10 @@ AecCore* WebRtcAec_CreateAec() {
 #endif
 #endif  /* !AEC_TUNED_SCALAR */
 
+#if defined(WEBRTC_HAS_HIFI4)
+  WebRtcAec_InitAec_HIFI4();
+#endif
+
   aec_rdft_init();
 
   return aec;
@@ -2031,6 +2035,9 @@ int WebRtcAec_set_normal_mu(AecCore* self, float mu) {
 // The optimized SSE2, NEON and MIPS callbacks ignore the two tuning settings,
 // so they are refused when those callbacks are active (see WebRtcAec_CreateAec).
 static int TuningNeedsScalar(void) {
+#if defined(WEBRTC_HAS_HIFI4)
+  return 0;  // these use both settings
+#endif
   return WebRtcAec_FilterAdaptation != FilterAdaptation ||
          WebRtcAec_OverdriveAndSuppress != OverdriveAndSuppress;
 }
