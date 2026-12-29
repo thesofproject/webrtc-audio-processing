@@ -77,8 +77,10 @@ struct AecCore {
   float wfBuf[2][kExtendedNumPartitions * PART_LEN1];  // filter fft
   complex_t sde[PART_LEN1];  // cross-psd of nearend and error
   complex_t sxd[PART_LEN1];  // cross-psd of farend and nearend
-  // Farend windowed fft buffer.
+  // Farend windowed fft buffer, circular. The newest partition is at xfwBufPos
+  // and older ones follow it.
   complex_t xfwBuf[kExtendedNumPartitions * PART_LEN1];
+  int xfwBufPos;
 
   float sx[PART_LEN1], sd[PART_LEN1], se[PART_LEN1];  // far, near, error psd
   float hNs[PART_LEN1];
@@ -175,6 +177,12 @@ struct AecCore {
   FILE* e_fft_file;
 #endif
 };
+
+// The windowed farend partition that is |delayIdx| blocks old.
+static __inline const complex_t* DelayedFarend(const AecCore* aec) {
+  return aec->xfwBuf +
+         (aec->xfwBufPos + aec->delayIdx) % kExtendedNumPartitions * PART_LEN1;
+}
 
 typedef void (*WebRtcAecFilterFar)(AecCore* aec, float yf[2][PART_LEN1]);
 extern WebRtcAecFilterFar WebRtcAec_FilterFar;

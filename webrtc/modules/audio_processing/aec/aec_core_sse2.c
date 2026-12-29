@@ -661,7 +661,7 @@ static void SubbandCoherenceSSE2(AecCore* aec,
 
   // Use delayed far.
   memcpy(xfw,
-         aec->xfwBuf + aec->delayIdx * PART_LEN1,
+         DelayedFarend(aec),
          sizeof(xfw[0][0]) * 2 * PART_LEN1);
 
   // Windowed near fft

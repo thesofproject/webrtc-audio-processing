@@ -482,7 +482,7 @@ static void SubbandCoherence(AecCore* aec,
 
   // Use delayed far.
   memcpy(xfw,
-         aec->xfwBuf + aec->delayIdx * PART_LEN1,
+         DelayedFarend(aec),
          sizeof(xfw[0][0]) * 2 * PART_LEN1);
 
   // Windowed near fft
@@ -1043,7 +1043,13 @@ static void NonLinearProcessing(AecCore* aec,
   // TODO(bjornv): Investigate if we can reuse |far_buf_windowed| instead of
   // |xfwBuf|.
   // Buffer far.
-  memcpy(aec->xfwBuf, xfw_ptr, sizeof(float) * 2 * PART_LEN1);
+  aec->xfwBufPos--;
+  if (aec->xfwBufPos < 0) {
+    aec->xfwBufPos = kExtendedNumPartitions - 1;
+  }
+  memcpy(aec->xfwBuf + aec->xfwBufPos * PART_LEN1,
+         xfw_ptr,
+         sizeof(float) * 2 * PART_LEN1);
 
   WebRtcAec_SubbandCoherence(aec, efw, xfw, fft, cohde, cohxd);
 
@@ -1222,10 +1228,6 @@ static void NonLinearProcessing(AecCore* aec,
   for (j = 0; j < aec->num_bands - 1; ++j) {
     memcpy(aec->dBufH[j], aec->dBufH[j] + PART_LEN, sizeof(float) * PART_LEN);
   }
-
-  memmove(aec->xfwBuf + PART_LEN1,
-          aec->xfwBuf,
-          sizeof(aec->xfwBuf) - sizeof(complex_t) * PART_LEN1);
 }
 
 static void ProcessBlock(AecCore* aec) {
@@ -1297,13 +1299,14 @@ static void ProcessBlock(AecCore* aec) {
                    (xf_ptr[PART_LEN1 + i] * xf_ptr[PART_LEN1 + i]);
     aec->xPow[i] =
         gPow[0] * aec->xPow[i] + gPow[1] * aec->num_partitions * far_spectrum;
-    // Calculate absolute spectra
-    abs_far_spectrum[i] = sqrtf(far_spectrum);
 
     near_spectrum = df[0][i] * df[0][i] + df[1][i] * df[1][i];
     aec->dPow[i] = gPow[0] * aec->dPow[i] + gPow[1] * near_spectrum;
-    // Calculate absolute spectra
-    abs_near_spectrum[i] = sqrtf(near_spectrum);
+    if (aec->delay_logging_enabled) {
+      // Calculate absolute spectra
+      abs_far_spectrum[i] = sqrtf(far_spectrum);
+      abs_near_spectrum[i] = sqrtf(near_spectrum);
+    }
   }
 
   // Estimate noise power. Wait until dPow is more stable.
@@ -1755,6 +1758,7 @@ int WebRtcAec_InitAec(AecCore* aec, int sampFreq) {
   memset(aec->sxd, 0, sizeof(complex_t) * PART_LEN1);
   memset(
       aec->xfwBuf, 0, sizeof(complex_t) * kExtendedNumPartitions * PART_LEN1);
+  aec->xfwBufPos = 0;
   memset(aec->se, 0, sizeof(float) * PART_LEN1);
 
   // To prevent numerical instability in the first block.
